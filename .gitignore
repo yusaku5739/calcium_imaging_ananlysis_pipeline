@@ -1,0 +1,6 @@
+subject/
+outputs_from_all_mice/
+outputs_from_each_mouse/
+.vscode/
+__pycache__/
+cellreg_result/
