@@ -44,6 +44,7 @@ class ZScoreCalculator:
         analysis_type: str = "control",
         use_denoised: bool = False,
         statistical_plot: bool = False,
+        protocol_type: list = None
     ):
         self.dir_list = dir_list
         self.output_path = output_path
@@ -76,6 +77,7 @@ class ZScoreCalculator:
         self.analysis_type = analysis_type
         self.use_denoised = use_denoised  # bool: use denoised trace for statistical test / 統計検定にデノイズトレースを使用するか
         self.statistical_plot = statistical_plot
+        self.protocol_type = protocol_type if protocol_type is not None else ["new" for _ in dir_list]
 
     # ------------------------------------------------------------------
     # File I/O helpers / ファイル入出力ヘルパー
@@ -329,15 +331,13 @@ class ZScoreCalculator:
 
         指定刺激の記録内開始フレームを返す。
 
-        Tailpinch and whitenoise onsets are read from TTL signals; all other
+        Tailpinch onsets are read from TTL signals; all other
         stimuli use a fixed default frame (DEFAULT_STIM_FRAME).
-        テイルピンチとホワイトノイズの開始は TTL 信号から読み取り、
+        テイルピンチの開始は TTL 信号から読み取り、
         それ以外の刺激は固定のデフォルトフレーム (DEFAULT_STIM_FRAME) を使用する。
         """
         if stim == "tailpinch":
             return tailpinch_ttl[trial_idx]
-        elif stim in ("whitenoise100db", "whitenoise70db", "whitenoise"):
-            return whitenoise_ttl[trial_idx]
         else:
             return DEFAULT_STIM_FRAME
 
@@ -634,7 +634,7 @@ class ZScoreCalculator:
 
         dir_list 内のすべてのディレクトリに対して z スコア計算パイプラインを実行する。
         """
-        for dir_idx, dir_path in enumerate(self.dir_list):
+        for dir_idx, (dir_path, protocol) in enumerate(zip(self.dir_list, self.protocol_type)):
             print("Processing directory / 処理中のディレクトリ:", dir_path)
 
             # Load raw and denoised traces.
@@ -647,67 +647,88 @@ class ZScoreCalculator:
             ).to_numpy()
             whole_trace = trace + noise
 
-            # Trim trace to the relevant analysis window.
-            # 解析対象の時間ウィンドウにトレースをトリムする。
-            if self.analysis_type == "control":
-                whole_trace = whole_trace[:, :6000]
-            elif self.analysis_type == "aversive":
-                whole_trace = whole_trace[:, 6000:]
-            else:
-                raise ValueError(
-                    "analysis_type には 'control' か 'aversive' を指定してください。"
-                    " / analysis_type must be 'control' or 'aversive'."
-                )
-
-            print("Trace shape / トレース形状:", whole_trace.shape)
-
-            # Load stimulus order.
-            # 刺激順序を読み込む。
-            if self.analysis_type == "aversive":
-                if self.auto_collect_stim_order[dir_idx]:
-                    stim_order = self.read_all_trial_stimuli_order(
-                        os.path.join(dir_path, "log", "stim_order")
-                    )
+            if protocol == "new":
+                # Trim trace to the relevant analysis window.
+                # 解析対象の時間ウィンドウにトレースをトリムする。
+                if self.analysis_type == "control":
+                    whole_trace = whole_trace[:, :6000]
+                elif self.analysis_type == "aversive":
+                    whole_trace = whole_trace[:, 6000:]
                 else:
-                    stim_order = pd.read_csv(
-                        os.path.join(dir_path, "stim.csv"), index_col=0
-                    ).to_numpy().tolist()
-            else:  # control
-                stim_order = [
-                    ["sucrose", "whitenoise70db"] for _ in range(N_TRIALS)
-                ]
-
-            # Load TTL onset frames.
-            # TTL 開始フレームを読み込む。
-            if self.analysis_type == "aversive":
-                if self.auto_collect_ttl[dir_idx]:
-                    ttl_list = self.read_all_trial_stimuli_frame_list(
-                        os.path.join(dir_path, "log", "ttl")
+                    raise ValueError(
+                        "analysis_type には 'control' か 'aversive' を指定してください。"
+                        " / analysis_type must be 'control' or 'aversive'."
                     )
-                    tailpinch_order = [
-                        stim_order[t].index("tailpinch") for t in range(N_TRIALS)
+
+                print("Trace shape / トレース形状:", whole_trace.shape)
+
+                # Load stimulus order.
+                # 刺激順序を読み込む。
+                if self.analysis_type == "aversive":
+                    if self.auto_collect_stim_order[dir_idx]:
+                        stim_order = self.read_all_trial_stimuli_order(
+                            os.path.join(dir_path, "log", "stim_order")
+                        )
+                    else:
+                        stim_order = pd.read_csv(
+                            os.path.join(dir_path, "stim.csv"), index_col=0
+                        ).to_numpy().tolist()
+                else:  # control
+                    stim_order = [
+                        ["sucrose", "whitenoise70db"] for _ in range(N_TRIALS)
                     ]
-                    tailpinch_ttl = [
-                        ttl_list[t][tailpinch_order[t]] for t in range(N_TRIALS)
-                    ]
+
+                # Load TTL onset frames.
+                # TTL 開始フレームを読み込む。
+                if self.analysis_type == "aversive":
+                    if self.auto_collect_ttl[dir_idx]:
+                        ttl_list = self.read_all_trial_stimuli_frame_list(
+                            os.path.join(dir_path, "log", "ttl")
+                        )
+                        tailpinch_order = [
+                            stim_order[t].index("tailpinch") for t in range(N_TRIALS)
+                        ]
+                        tailpinch_ttl = [
+                            ttl_list[t][tailpinch_order[t]] for t in range(N_TRIALS)
+                        ]
+                        whitenoise_ttl = [DEFAULT_STIM_FRAME] * N_TRIALS
+                    else:
+                        ttl_df = pd.read_csv(
+                            os.path.join(dir_path, "tailpinch_ttl.csv"), index_col=0
+                        )
+                        tailpinch_ttl = ttl_df.iloc[0].to_numpy().tolist()
+                        whitenoise_ttl = (
+                            ttl_df.iloc[1].to_numpy().tolist()
+                            if len(ttl_df.index) > 1
+                            else [DEFAULT_STIM_FRAME] * N_TRIALS
+                        )
+                else:  # control
+                    tailpinch_ttl = [DEFAULT_STIM_FRAME] * N_TRIALS
                     whitenoise_ttl = [DEFAULT_STIM_FRAME] * N_TRIALS
+            
+            elif protocol == "old":
+                if self.auto_collect_stim_order[dir_idx]:            
+                    stim_order = self.read_all_trial_stimuli_order(os.path.join(dir_path, "log", "stim_order"))
                 else:
-                    ttl_df = pd.read_csv(
-                        os.path.join(dir_path, "tailpinch_ttl.csv"), index_col=0
-                    )
-                    tailpinch_ttl = ttl_df.iloc[0].to_numpy().tolist()
-                    whitenoise_ttl = (
-                        ttl_df.iloc[1].to_numpy().tolist()
-                        if len(ttl_df.index) > 1
-                        else [DEFAULT_STIM_FRAME] * N_TRIALS
-                    )
-            else:  # control
-                tailpinch_ttl = [DEFAULT_STIM_FRAME] * N_TRIALS
-                whitenoise_ttl = [DEFAULT_STIM_FRAME] * N_TRIALS
+                    stim_order = pd.read_csv(os.path.join(dir_path, "stim.csv"), index_col=0).to_numpy().tolist()
+
+                if self.auto_collect_ttl[dir_idx]:
+                    ttl_list = self.read_all_trial_stimuli_frame_list(os.path.join(dir_path, "log", "ttl"))
+                    tailpinch_order = [stim_order[i].index("tailpinch") for i in range(10)]
+                    tailpinch_ttl = [ttl_list[i][tailpinch_order[i]] for i in range(10)]
+                    whitenoise_ttl = [148 for _ in range(10)]
+                else:
+                    ttl_list = pd.read_csv(os.path.join(dir_path, "tailpinch_ttl.csv"), index_col=0)
+                    tailpinch_ttl = ttl_list.iloc[0].to_numpy().tolist()
+                    if len(ttl_list.index) > 1:
+                        whitenoise_ttl = ttl_list.iloc[1].to_numpy().tolist()
+                    else:
+                        whitenoise_ttl = [148 for _ in range(10)]
 
             output_subdir = os.path.join(self.output_path, os.path.basename(dir_path))
             os.makedirs(output_subdir, exist_ok=True)
             print("Stimulus order / 刺激順序:", stim_order)
+            print("Tailpinch TTL / テイルピンチ TTL:", tailpinch_ttl)
 
             self.calc_zscore(
                 whole_trace,
