@@ -44,7 +44,8 @@ class ZScoreCalculator:
         analysis_type: str = "control",
         use_denoised: bool = False,
         statistical_plot: bool = False,
-        protocol_type: list = None
+        protocol_type: list = None,
+        test_with_five_quinine_stim: bool = False,
     ):
         self.dir_list = dir_list
         self.output_path = output_path
@@ -78,6 +79,7 @@ class ZScoreCalculator:
         self.use_denoised = use_denoised  # bool: use denoised trace for statistical test / 統計検定にデノイズトレースを使用するか
         self.statistical_plot = statistical_plot
         self.protocol_type = protocol_type if protocol_type is not None else ["new" for _ in dir_list]
+        self.test_with_five_quinine_stim = test_with_five_quinine_stim
 
     # ------------------------------------------------------------------
     # File I/O helpers / ファイル入出力ヘルパー
@@ -293,7 +295,8 @@ class ZScoreCalculator:
             1 (activated), -1 (inhibited), or 0 (no change).
             1 (興奮), -1 (抑制), または 0 (変化なし)。
         """
-        num_iter = 2 ** N_TRIALS
+        length = len(avg_baseline)
+        num_iter = 2 ** length
         pre_a = avg_baseline
         post_a = avg_post
 
@@ -301,7 +304,7 @@ class ZScoreCalculator:
 
         shuffle_statistics = []
         for k in range(1, num_iter):
-            bit_pattern = bin(k)[2:].zfill(N_TRIALS)
+            bit_pattern = bin(k)[2:].zfill(length)
             pre_shuffled = []
             post_shuffled = []
             for n, bit in enumerate(bit_pattern):
@@ -509,9 +512,10 @@ class ZScoreCalculator:
                 # Select trace to use for the statistical test.
                 # 統計検定に使用するトレースを選択する。
                 stat = stat_denoised if self.use_denoised else stat_raw
-                cell_state = self.get_excitement(stat["base"], stat["aftr"])
+                use_length = 5 if self.test_with_five_quinine_stim and stim == "quinine" else 10
+                cell_state = self.get_excitement(stat["base"][:use_length], stat["aftr"][:use_length])
                 cell_state_after_stim = self.get_excitement(
-                    stat["base"], stat["aftr3sec"]
+                    stat["base"][:use_length], stat["aftr3sec"][:use_length]
                 )
 
                 # Optional diagnostic scatter plots per cell.
