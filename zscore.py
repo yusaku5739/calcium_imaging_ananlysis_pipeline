@@ -656,8 +656,10 @@ class ZScoreCalculator:
                 # 解析対象の時間ウィンドウにトレースをトリムする。
                 if self.analysis_type == "control":
                     whole_trace = whole_trace[:, :6000]
+                    trace = trace[:, :6000]
                 elif self.analysis_type == "aversive":
                     whole_trace = whole_trace[:, 6000:]
+                    trace = trace[:, 6000:]
                 else:
                     raise ValueError(
                         "analysis_type には 'control' か 'aversive' を指定してください。"
